@@ -2254,6 +2254,13 @@ type relevantSymbols struct {
 // scan gets the symbols needed for Node unwinding
 // by scanning the symtab.
 func (rv *relevantSymbols) scan(ef *pfelf.File) error {
+	// Stripped Node builds (for example Node 24 distribution packages) have no
+	// .symtab. Treat that like a missing symbol instead of an error so the
+	// loader can continue without the optional V8 symbols.
+	if ef.Section(".symtab") == nil {
+		log.Info("Couldn't find node symtab")
+		return nil
+	}
 	remaining := make(map[libpf.SymbolName]int)
 	val := reflect.ValueOf(rv).Elem()
 	for i := 0; i < val.NumField(); i++ {
@@ -2263,18 +2270,13 @@ func (rv *relevantSymbols) scan(ef *pfelf.File) error {
 			remaining[libpf.SymbolName(tag)] = i
 		}
 	}
-	err := ef.VisitSymbols(func(sym libpf.Symbol) bool {
+	return ef.VisitSymbols(func(sym libpf.Symbol) bool {
 		if field, ok := remaining[sym.Name]; ok {
 			val.Field(field).Set(reflect.ValueOf(&sym))
 			delete(remaining, sym.Name)
 		}
 		return len(remaining) > 0
 	})
-	if errors.Is(err, pfelf.ErrSectionNotPresent) {
-		log.Info("Couldn't find node symtab")
-		err = nil
-	}
-	return err
 }
 
 // lookupRelevantSymbols tries to get the symbols needed for Node unwinding.
